@@ -24,6 +24,18 @@ void main() {
   // UIKit's side of platform views: every call succeeds.
   Future<Object?> platformViews(MethodCall call) async => null;
 
+  // Every id the framework could hand the bar's view.
+  void answerBars(Future<Object?> Function(MethodCall call) handler) {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (var id = 0; id < 64; id++) {
+      messenger.setMockMethodCallHandler(
+        MethodChannel('CupertinoNativeTabBar_$id'),
+        handler,
+      );
+    }
+  }
+
   setUp(() {
     CNTabBar.debugUseNativeGlass = true;
     PlatformViewGuard.debugReset();
@@ -37,7 +49,13 @@ void main() {
     PlatformViewGuard.debugReset(ready: kReleaseMode);
   });
 
-  Widget bar({WidgetBuilder? fallback, bool refresh = true}) => CupertinoApp(
+  Widget bar({
+    WidgetBuilder? fallback,
+    bool refresh = true,
+    double? height,
+    List<NavigatorObserver> observers = const [],
+  }) => CupertinoApp(
+    navigatorObservers: observers,
     home: CupertinoPageScaffold(
       child: Align(
         alignment: Alignment.bottomCenter,
@@ -51,6 +69,7 @@ void main() {
           autoHideOnPageTransition: false,
           fallbackBuilder: fallback,
           refreshLabelsOnCreate: refresh,
+          height: height,
         ),
       ),
     ),
@@ -140,6 +159,69 @@ void main() {
     expect(tester.getSize(find.byType(CNTabBar)).height, 70);
   });
 
+  iosTest('with a fixed height, the fallback takes it and still waits', (
+    tester,
+  ) async {
+    final reply = Completer<Map<String, double>>();
+    answerBars(
+      (call) async => call.method == 'getIntrinsicSize' ? reply.future : null,
+    );
+    await tester.pumpWidget(
+      bar(fallback: lookAlike, refresh: false, height: 60),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+
+    expect(find.byKey(fallbackKey), findsOneWidget);
+    expect(tester.getSize(find.byType(CNTabBar)).height, 60);
+
+    // The reply's size is not used: the height is the caller's.
+    reply.complete(const {'height': 90.0});
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(fallbackKey), findsNothing);
+    expect(tester.getSize(find.byType(CNTabBar)).height, 60);
+  });
+
+  iosTest('a view made again after a modal waits behind the fallback', (
+    tester,
+  ) async {
+    var asked = 0;
+    final second = Completer<Map<String, double>>();
+    answerBars((call) async {
+      if (call.method != 'getIntrinsicSize') return null;
+      asked++;
+      return asked == 1 ? const {'height': 83.0} : second.future;
+    });
+    await tester.pumpWidget(
+      bar(
+        fallback: lookAlike,
+        refresh: false,
+        observers: [CNTabBarRouteObserver()],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(fallbackKey), findsNothing);
+
+    // A sheet hides the bar by destroying its view.
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(_FakeSheetRoute());
+    await tester.pumpAndSettle();
+    expect(find.byType(UiKitView), findsNothing);
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(UiKitView), findsOneWidget);
+    expect(find.byKey(fallbackKey), findsOneWidget);
+
+    second.complete(const {'height': 83.0});
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(fallbackKey), findsNothing);
+  });
+
   iosTest('drops the fallback when the size call fails', (tester) async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -179,4 +261,26 @@ void main() {
 
     expect(calls.where((c) => c == 'refresh'), hasLength(2));
   });
+}
+
+// Counted as a sheet by CNTabBarRouteObserver (its type name says Sheet).
+class _FakeSheetRoute extends PopupRoute<void> {
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 100);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => const SizedBox();
 }

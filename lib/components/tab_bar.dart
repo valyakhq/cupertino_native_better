@@ -425,7 +425,12 @@ class _CNTabBarState extends State<CNTabBar> {
         : CNTabBarRouteObserver.modalDepth.value;
     final shouldHide = depth > 0;
     if (shouldHide != _modalUp && mounted) {
-      setState(() => _modalUp = shouldHide);
+      setState(() {
+        _modalUp = shouldHide;
+        // The modal hide destroys the view; the next one waits for its own
+        // size reply behind the fallback.
+        if (shouldHide && widget.autoHideOnModal) _nativeSized = false;
+      });
     }
   }
 
@@ -945,7 +950,12 @@ class _CNTabBarState extends State<CNTabBar> {
             width: w ?? double.infinity,
           )
         else
-          IgnorePointer(child: fallback(context)),
+          IgnorePointer(
+            // A fixed height holds from the first frame.
+            child: widget.height == null
+                ? fallback(context)
+                : SizedBox(height: widget.height, child: fallback(context)),
+          ),
         Positioned.fill(child: platformView),
       ],
     );
@@ -1257,11 +1267,20 @@ class _CNTabBarState extends State<CNTabBar> {
       final h = (size?['height'] as num?)?.toDouble();
       final w = (size?['width'] as num?)?.toDouble();
       if (!mounted) return;
+      final height = widget.height == null && h != null && h > 0
+          ? h
+          : _intrinsicHeight;
+      final width = widget.height == null && w != null && w > 0
+          ? w
+          : _intrinsicWidth;
+      if (_nativeSized &&
+          height == _intrinsicHeight &&
+          width == _intrinsicWidth) {
+        return;
+      }
       setState(() {
-        if (widget.height == null) {
-          if (h != null && h > 0) _intrinsicHeight = h;
-          if (w != null && w > 0) _intrinsicWidth = w;
-        }
+        _intrinsicHeight = height;
+        _intrinsicWidth = width;
         _nativeSized = true;
       });
     } catch (_) {

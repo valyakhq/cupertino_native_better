@@ -30,6 +30,8 @@ class PlatformViewGuard {
   // happen — and the 500 ms fallback flash is very visible to users.
   static bool _ready = kReleaseMode;
   static bool _scheduled = false;
+  // Bumped by debugReset, so a delay scheduled before it changes nothing.
+  static int _generation = 0;
 
   /// Whether it is safe to create platform views.
   static bool get isReady => _ready;
@@ -46,9 +48,10 @@ class PlatformViewGuard {
   static void ensureScheduled() {
     if (_ready || _scheduled) return;
     _scheduled = true;
+    final generation = _generation;
 
     Future<void>.delayed(const Duration(milliseconds: 500), () {
-      if (_ready) return;
+      if (_ready || generation != _generation) return;
       _ready = true;
       readyNotifier.value = true;
     });
@@ -59,6 +62,7 @@ class PlatformViewGuard {
   static void debugReset({bool ready = false}) {
     _ready = ready;
     _scheduled = false;
+    _generation++;
     readyNotifier.value = ready;
   }
 }
