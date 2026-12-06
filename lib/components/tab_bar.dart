@@ -928,19 +928,25 @@ class _CNTabBarState extends State<CNTabBar> {
       widget.fallbackBuilder?.call(context) ?? _buildFlutterFallback(context);
 
   /// [platformView] over [CNTabBar.fallbackBuilder] until the view reports
-  /// its size. The stack keeps its shape when the fallback goes, so the
-  /// platform view's element (and the UIKit bar) stays.
+  /// its size. Until then the fallback sizes the bar and the view fills it
+  /// (its own box is a 50 pt guess before the reply); then a box of the
+  /// view's own size takes the fallback's place. The stack keeps its
+  /// shape, so the platform view's element (and the UIKit bar) stays.
   Widget _withFallbackUnder(BuildContext context, Widget platformView) {
     final fallback = widget.fallbackBuilder;
     if (fallback == null) return platformView;
+    final w = !widget.split && widget.shrinkCentered ? _intrinsicWidth : null;
     return Stack(
+      alignment: Alignment.bottomCenter,
       children: [
-        Positioned.fill(
-          child: _nativeSized
-              ? const SizedBox.shrink()
-              : IgnorePointer(child: fallback(context)),
-        ),
-        platformView,
+        if (_nativeSized)
+          SizedBox(
+            height: widget.height ?? _intrinsicHeight ?? 50.0,
+            width: w ?? double.infinity,
+          )
+        else
+          IgnorePointer(child: fallback(context)),
+        Positioned.fill(child: platformView),
       ],
     );
   }
@@ -1241,8 +1247,9 @@ class _CNTabBarState extends State<CNTabBar> {
   }
 
   Future<void> _requestIntrinsicSize() async {
-    // A fixed height asks for no size: nothing more to wait for.
-    if (widget.height != null) return _markNativeSized();
+    // With a fixed height the size is asked for only as the sign that the
+    // native view is laid out (the fallback waits for it).
+    if (widget.height != null && widget.fallbackBuilder == null) return;
     final ch = _channel;
     if (ch == null) return;
     try {
@@ -1251,8 +1258,10 @@ class _CNTabBarState extends State<CNTabBar> {
       final w = (size?['width'] as num?)?.toDouble();
       if (!mounted) return;
       setState(() {
-        if (h != null && h > 0) _intrinsicHeight = h;
-        if (w != null && w > 0) _intrinsicWidth = w;
+        if (widget.height == null) {
+          if (h != null && h > 0) _intrinsicHeight = h;
+          if (w != null && w > 0) _intrinsicWidth = w;
+        }
         _nativeSized = true;
       });
     } catch (_) {

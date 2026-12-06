@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -106,6 +108,36 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 300));
     expect(calls, isNot(contains('refresh')));
+  });
+
+  iosTest('before the size reply, the fallback sizes the bar', (tester) async {
+    final reply = Completer<Map<String, double>>();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (var id = 0; id < 64; id++) {
+      messenger.setMockMethodCallHandler(
+        MethodChannel('CupertinoNativeTabBar_$id'),
+        (call) async => call.method == 'getIntrinsicSize' ? reply.future : null,
+      );
+    }
+    await tester.pumpWidget(bar(fallback: lookAlike, refresh: false));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+
+    final view = find.byType(UiKitView);
+    final element = tester.element(view);
+    expect(find.byKey(fallbackKey), findsOneWidget);
+    // The view is laid out at the fallback's height, not the 50 pt guess.
+    expect(tester.getSize(view).height, 83);
+    expect(tester.getSize(find.byType(CNTabBar)).height, 83);
+
+    reply.complete(const {'height': 70.0});
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(fallbackKey), findsNothing);
+    expect(tester.element(find.byType(UiKitView)), same(element));
+    expect(tester.getSize(find.byType(CNTabBar)).height, 70);
   });
 
   iosTest('drops the fallback when the size call fails', (tester) async {
