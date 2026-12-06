@@ -53,4 +53,12 @@ class PlatformViewGuard {
       readyNotifier.value = true;
     });
   }
+
+  /// Tests: back to not ready (or [ready]), with nothing scheduled.
+  @visibleForTesting
+  static void debugReset({bool ready = false}) {
+    _ready = ready;
+    _scheduled = false;
+    readyNotifier.value = ready;
+  }
 }

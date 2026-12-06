@@ -115,6 +115,8 @@ class CNTabBar extends StatefulWidget {
     this.labelFontSize,
     this.autoHideOnModal = true,
     this.autoHideOnPageTransition = true,
+    this.fallbackBuilder,
+    this.refreshLabelsOnCreate = true,
   }) : assert(items.length >= 2, 'Tab bar must have at least 2 items'),
        assert(
          items.length <= 5,
@@ -268,6 +270,27 @@ class CNTabBar extends StatefulWidget {
   /// the tab bar.
   final bool autoHideOnPageTransition;
 
+  /// Builds what shows while the native bar is not ready yet: before the
+  /// platform-view guard passes and the icons are rendered, and (with this
+  /// set) under the native view until it first reports its size, so no
+  /// frame goes without a bar while the view composites (valyak fork).
+  /// Null: the package's own Flutter bar, dropped when the view is created.
+  ///
+  /// It is built in the caller's context, so it follows the app's
+  /// direction: give it the items in the app's order, not UIKit's.
+  final WidgetBuilder? fallbackBuilder;
+
+  /// Whether the bar cycles its selection through every tab 50 and 200 ms
+  /// after the native view is created, which works round labels missing
+  /// on iOS < 16 with 5 items (Issue #6). The cycle shows as the selection
+  /// flickering through the tabs at launch. Default: `true` (upstream).
+  final bool refreshLabelsOnCreate;
+
+  /// Tests: whether the bar takes its native path, whatever the host's OS
+  /// version (null: [PlatformVersion.shouldUseNativeGlass]).
+  @visibleForTesting
+  static bool? debugUseNativeGlass;
+
   /// Renders the custom icons of [items] ahead of the bar's first mount.
   ///
   /// Pass the same [items] and [iconSize] as the bar, so it skips its
@@ -316,6 +339,10 @@ class _CNTabBarState extends State<CNTabBar> {
   bool? _lastIsDark;
   double? _intrinsicHeight;
   double? _intrinsicWidth;
+
+  // Whether the native view has reported its size (or no report is
+  // coming): until then a [CNTabBar.fallbackBuilder] stays painted under it.
+  bool _nativeSized = false;
   List<String>? _lastLabels;
   List<String>? _lastSymbols;
   List<String>? _lastActiveSymbols;
@@ -484,7 +511,9 @@ class _CNTabBarState extends State<CNTabBar> {
     final isIOSOrMacOS =
         defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.macOS;
-    if (!(isIOSOrMacOS && PlatformVersion.shouldUseNativeGlass)) return;
+    final useNative =
+        CNTabBar.debugUseNativeGlass ?? PlatformVersion.shouldUseNativeGlass;
+    if (!(isIOSOrMacOS && useNative)) return;
     if (_preparing) return;
 
     _preparing = true;
@@ -537,7 +566,8 @@ class _CNTabBarState extends State<CNTabBar> {
         defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.macOS;
     final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeGlass;
+        isIOSOrMacOS &&
+        (CNTabBar.debugUseNativeGlass ?? PlatformVersion.shouldUseNativeGlass);
 
     if (!shouldUseNative) {
       return _buildFlutterFallback(context);
@@ -548,11 +578,11 @@ class _CNTabBarState extends State<CNTabBar> {
     // previous-isolate view registrations yet.
     if (!PlatformViewGuard.isReady) {
       PlatformViewGuard.ensureScheduled();
-      return _buildFlutterFallback(context);
+      return _buildPreReadyFallback(context);
     }
 
     if (_creationParams == null) {
-      return _buildFlutterFallback(context);
+      return _buildPreReadyFallback(context);
     }
 
     // Issue #31: when a modal/sheet is presented over our route, hide
@@ -590,7 +620,10 @@ class _CNTabBarState extends State<CNTabBar> {
       _creationParams!['selectedIndex'] = widget.currentIndex;
     }
 
-    final platformView = _buildNativeTabBarPlatformView(_creationParams!);
+    final platformView = _withFallbackUnder(
+      context,
+      _buildNativeTabBarPlatformView(_creationParams!),
+    );
 
     // Page-transition hide: ALWAYS wrap in IndexedStack when the feature
     // is on, so the widget tree shape is identical regardless of
@@ -889,6 +922,34 @@ class _CNTabBarState extends State<CNTabBar> {
     );
   }
 
+  /// The bar before the native one can show: [CNTabBar.fallbackBuilder]
+  /// when given, else the package's own.
+  Widget _buildPreReadyFallback(BuildContext context) =>
+      widget.fallbackBuilder?.call(context) ?? _buildFlutterFallback(context);
+
+  /// [platformView] over [CNTabBar.fallbackBuilder] until the view reports
+  /// its size. The stack keeps its shape when the fallback goes, so the
+  /// platform view's element (and the UIKit bar) stays.
+  Widget _withFallbackUnder(BuildContext context, Widget platformView) {
+    final fallback = widget.fallbackBuilder;
+    if (fallback == null) return platformView;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _nativeSized
+              ? const SizedBox.shrink()
+              : IgnorePointer(child: fallback(context)),
+        ),
+        platformView,
+      ],
+    );
+  }
+
+  void _markNativeSized() {
+    if (_nativeSized || !mounted) return;
+    setState(() => _nativeSized = true);
+  }
+
   void _onCreated(int id) {
     final ch = MethodChannel('CupertinoNativeTabBar_$id');
     _channel = ch;
@@ -921,7 +982,8 @@ class _CNTabBarState extends State<CNTabBar> {
     // it captured, keeps the delegate attached so taps during the cycle
     // reach Dart, and a newer refresh or a tap ends a running cycle
     // (valyak fork: overlapping +50/+200 ms cycles left a stale tab lit).
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        widget.refreshLabelsOnCreate) {
       Future.delayed(const Duration(milliseconds: 50), () async {
         if (mounted && _channel != null) {
           try {
@@ -1179,7 +1241,8 @@ class _CNTabBarState extends State<CNTabBar> {
   }
 
   Future<void> _requestIntrinsicSize() async {
-    if (widget.height != null) return;
+    // A fixed height asks for no size: nothing more to wait for.
+    if (widget.height != null) return _markNativeSized();
     final ch = _channel;
     if (ch == null) return;
     try {
@@ -1190,8 +1253,12 @@ class _CNTabBarState extends State<CNTabBar> {
       setState(() {
         if (h != null && h > 0) _intrinsicHeight = h;
         if (w != null && w > 0) _intrinsicWidth = w;
+        _nativeSized = true;
       });
-    } catch (_) {}
+    } catch (_) {
+      // No answer is coming: the fallback must not stay over the bar.
+      _markNativeSized();
+    }
   }
 
   /// Builds the Flutter fallback for non-iOS 26+ platforms.
