@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -905,9 +907,11 @@ class _ButtonSnapshot {
       badgeCount: button.badgeCount,
       // The enabled flags are part of the key, so turning an item off
       // re-sends the button (updateButton) instead of leaving it stale.
-      menuLabelsKey: button.popupItems
-          ?.map((e) => e.enabled ? e.label : '${e.label}\u0000off')
-          .join('|'),
+      menuLabelsKey: button.popupItems == null
+          ? null
+          : jsonEncode([
+              for (final e in button.popupItems!) [e.label, e.enabled],
+            ]),
     );
   }
 

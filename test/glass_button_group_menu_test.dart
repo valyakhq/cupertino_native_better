@@ -107,23 +107,34 @@ void main() {
 
   iosTest('turning an item on or off updates the button in place, '
       'with no new view', (tester) async {
+    List<Object?> sentFlags() => [
+      for (final call in calls)
+        if (call.method == 'updateButton')
+          ((call.arguments as Map<Object?, Object?>)['button']!
+              as Map<Object?, Object?>)['menuEnabled'],
+    ];
+
     await tester.pumpWidget(group(secondEnabled: false));
     await settle(tester);
     expect(creates, hasLength(1));
 
     await tester.pumpWidget(group(secondEnabled: true));
     await settle(tester);
+    expect(sentFlags(), [
+      [true, true],
+    ]);
+
+    await tester.pumpWidget(group(secondEnabled: false));
+    await settle(tester);
+    expect(sentFlags(), [
+      [true, true],
+      [true, false],
+    ]);
 
     expect(creates, hasLength(1));
-    final updates = [
-      for (final call in calls)
-        if (call.method == 'updateButton') call,
-    ];
-    expect(updates, hasLength(1));
-    final args = updates.single.arguments as Map<Object?, Object?>;
-    expect(args['index'], 0);
-    final button = args['button']! as Map<Object?, Object?>;
-    expect(button['menuEnabled'], [true, true]);
+    for (final call in calls.where((c) => c.method == 'updateButton')) {
+      expect((call.arguments as Map<Object?, Object?>)['index'], 0);
+    }
     expect(calls.where((call) => call.method == 'updateButtons'), isEmpty);
   });
 
