@@ -85,6 +85,11 @@ class CNGlassButtonGroup extends StatefulWidget {
   /// List of button data models.
   final List<CNButtonData> buttons;
 
+  /// Tests: whether the group takes its native path, whatever the host's
+  /// OS version (null: [PlatformVersion.shouldUseNativeGlass]).
+  @visibleForTesting
+  static bool? debugUseNativeGlass;
+
   /// Internal: List of button widgets (for backward compatibility).
   final List<CNButton>? _buttonWidgets;
 
@@ -186,7 +191,9 @@ class _CNGlassButtonGroupState extends State<CNGlassButtonGroup>
         defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.macOS;
     final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeGlass;
+        isIOSOrMacOS &&
+        (CNGlassButtonGroup.debugUseNativeGlass ??
+            PlatformVersion.shouldUseNativeGlass);
 
     if (!shouldUseNative) {
       return _buildFlutterFallback(context);
@@ -582,6 +589,7 @@ class _CNGlassButtonGroupState extends State<CNGlassButtonGroup>
             .map(
               (e) => CNPopupMenuItem(
                 label: e.label,
+                enabled: e.enabled,
                 icon: e.sfSymbol != null && e.sfSymbol!.isNotEmpty
                     ? CNSymbol(e.sfSymbol!, size: 18)
                     : null,
@@ -735,6 +743,7 @@ class _CNGlassButtonGroupState extends State<CNGlassButtonGroup>
         'menuSfSymbols': button.popupItems!
             .map((e) => e.sfSymbol ?? '')
             .toList(),
+        'menuEnabled': button.popupItems!.map((e) => e.enabled).toList(),
       },
     };
   }
@@ -894,7 +903,11 @@ class _ButtonSnapshot {
       interaction: button.config.interaction,
       tint: button.tint?.toARGB32(),
       badgeCount: button.badgeCount,
-      menuLabelsKey: button.popupItems?.map((e) => e.label).join('|'),
+      // The enabled flags are part of the key, so turning an item off
+      // re-sends the button (updateButton) instead of leaving it stale.
+      menuLabelsKey: button.popupItems
+          ?.map((e) => e.enabled ? e.label : '${e.label}\u0000off')
+          .join('|'),
     );
   }
 

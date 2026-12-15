@@ -15,13 +15,23 @@ import 'image_placement.dart';
 /// Item for a popup menu button in [CNGlassButtonGroup].
 class CNButtonDataPopupItem {
   /// Creates a popup menu item with a [label] and optional [sfSymbol] icon.
-  const CNButtonDataPopupItem({required this.label, this.sfSymbol});
+  const CNButtonDataPopupItem({
+    required this.label,
+    this.sfSymbol,
+    this.enabled = true,
+  });
 
   /// The text label displayed in the popup menu.
   final String label;
 
   /// Optional SF Symbol name for the menu item icon.
   final String? sfSymbol;
+
+  /// Whether the item can be chosen. A disabled item stays in the menu,
+  /// greyed out (SwiftUI's `.disabled`, which VoiceOver reads as dimmed),
+  /// and cannot be selected. Changing it updates the button in place,
+  /// without a new native view.
+  final bool enabled;
 }
 
 /// Data model for button configuration in CNGlassButtonGroup.

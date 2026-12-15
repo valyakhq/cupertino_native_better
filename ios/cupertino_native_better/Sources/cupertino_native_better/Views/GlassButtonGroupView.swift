@@ -76,6 +76,8 @@ struct GlassButtonGroupSwiftUI: View {
               Text(label)
             }
           }
+          // Greyed out and not selectable; VoiceOver reads it as dimmed.
+          .disabled(!button.isMenuItemEnabled(idx))
         }
       } label: {
         baseButton
@@ -216,7 +218,14 @@ struct GlassButtonData: Identifiable {
   let badgeCount: Int?
   let menuLabels: [String]?
   let menuSfSymbols: [String]?
+  /// Per item; missing or short means enabled.
+  let menuEnabled: [Bool]?
   let onMenuSelected: ((Int) -> Void)?
+
+  func isMenuItemEnabled(_ index: Int) -> Bool {
+    guard let flags = menuEnabled, index < flags.count else { return true }
+    return flags[index]
+  }
   
   var isPopup: Bool {
     guard let labels = menuLabels, !labels.isEmpty else { return false }
@@ -343,6 +352,7 @@ class GlassButtonGroupPlatformView: NSObject, FlutterPlatformView {
           let buttonIndex = index
           let menuLabels = buttonDict["menuLabels"] as? [String]
           let menuSfSymbols = buttonDict["menuSfSymbols"] as? [String]
+          let menuEnabled = buttonDict["menuEnabled"] as? [Bool]
           let isPopup = (menuLabels != nil && !(menuLabels?.isEmpty ?? true))
           
           let buttonCallback: () -> Void
@@ -405,6 +415,7 @@ class GlassButtonGroupPlatformView: NSObject, FlutterPlatformView {
             badgeCount: badgeCount,
             menuLabels: menuLabels,
             menuSfSymbols: menuSfSymbols,
+            menuEnabled: menuEnabled,
             onMenuSelected: onMenuSelected
           )
           buttons.append(buttonData)
@@ -651,6 +662,7 @@ class GlassButtonGroupPlatformView: NSObject, FlutterPlatformView {
     
     let menuLabels = buttonDict["menuLabels"] as? [String]
     let menuSfSymbols = buttonDict["menuSfSymbols"] as? [String]
+    let menuEnabled = buttonDict["menuEnabled"] as? [Bool]
     let isPopup = (menuLabels != nil && !(menuLabels?.isEmpty ?? true))
     
     let buttonCallback: () -> Void
@@ -686,6 +698,7 @@ class GlassButtonGroupPlatformView: NSObject, FlutterPlatformView {
       badgeCount: badgeCount,
       menuLabels: menuLabels,
       menuSfSymbols: menuSfSymbols,
+      menuEnabled: menuEnabled,
       onMenuSelected: onMenuSelected
     )
 
@@ -763,6 +776,7 @@ class GlassButtonGroupPlatformView: NSObject, FlutterPlatformView {
       let buttonIndex = index
       let menuLabels = buttonDict["menuLabels"] as? [String]
       let menuSfSymbols = buttonDict["menuSfSymbols"] as? [String]
+      let menuEnabled = buttonDict["menuEnabled"] as? [Bool]
       let isPopup = (menuLabels != nil && !(menuLabels?.isEmpty ?? true))
       
       let buttonCallback: () -> Void
@@ -822,6 +836,7 @@ class GlassButtonGroupPlatformView: NSObject, FlutterPlatformView {
         badgeCount: badgeCount,
         menuLabels: menuLabels,
         menuSfSymbols: menuSfSymbols,
+        menuEnabled: menuEnabled,
         onMenuSelected: onMenuSelected
       )
       newButtons.append(buttonData)
